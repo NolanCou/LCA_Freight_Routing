@@ -25,11 +25,22 @@ FLEET_SPECS = {
     "truck_large": {"capacity": 70.0, "cost_per_km": 1.042}
 }
 
+POSTAL_COORDS = {
+    "75": (48.8566, 2.3522),
+    "92": (48.8924, 2.2153),
+    "93": (48.9106, 2.4390),
+    "94": (48.7886, 2.4641),
+    "78": (48.8049, 2.1204),
+    "91": (48.5321, 2.2612),
+    "77": (48.6000, 2.8000),
+    "95": (49.0500, 2.1000)
+}
+
 def geocode_address(address_str):
     url = "https://api-adresse.data.gouv.fr/search/"
     params = {"q": address_str, "limit": 1}
     try:
-        r = requests.get(url, params=params, timeout=5)
+        r = requests.get(url, params=params, timeout=3)
         if r.status_code == 200:
             features = r.json().get("features")
             if features:
@@ -37,7 +48,11 @@ def geocode_address(address_str):
                 return coords[1], coords[0]
     except Exception:
         pass
-    return None, None
+    
+    for d, c in POSTAL_COORDS.items():
+        if d in address_str:
+            return c
+    return 48.8566, 2.3522
 
 def project_coords(lat, lon):
     lat_ref = 48.8566
@@ -53,16 +68,11 @@ def load_data(excel_path):
     df = df.dropna(subset=["id"])
 
     clients = {}
-    for idx, row in df.iterrows():
+    for _, row in df.iterrows():
         cid = f"C{int(row['id'])}"
         vol = float(row["volume"])
         addr = str(row["adresse"])
-        
         lat, lon = geocode_address(addr)
-        if lat is None or lon is None:
-            lat = 48.8566 + (int(row["id"]) % 7 - 3) * 0.08
-            lon = 2.3522 + (int(row["id"]) // 7 - 3) * 0.08
-            
         x, y = project_coords(lat, lon)
         clients[cid] = {"x": x, "y": y, "demand": vol}
 
@@ -72,22 +82,32 @@ def load_data(excel_path):
         depots[name] = {"x": x, "y": y}
 
     vehicles = {}
-    allocations = [
+    fleet_allocation = [
         ("Châtres", "truck_large", 2),
         ("Châtres", "truck_medium", 1),
         ("Châtres", "truck_small", 1),
+        ("Châtres", "van_diesel", 2),
+        ("Châtres", "van_elec", 1),
+        ("Ikea Évry", "truck_medium", 1),
         ("Ikea Évry", "truck_small", 1),
         ("Ikea Évry", "van_diesel", 2),
-        ("Ikea Vélizy", "truck_medium", 1),
-        ("Ikea Vélizy", "van_elec", 2),
+        ("Ikea Évry", "van_elec", 1),
+        ("Ikea Vélizy", "truck_large", 1),
+        ("Ikea Vélizy", "truck_small", 1),
+        ("Ikea Vélizy", "van_diesel", 2),
+        ("Ikea Vélizy", "van_elec", 1),
         ("Ikea Roissy", "truck_large", 1),
+        ("Ikea Roissy", "truck_medium", 1),
         ("Ikea Roissy", "truck_small", 1),
-        ("Ikea Franconville", "truck_large", 1),
+        ("Ikea Roissy", "van_diesel", 2),
+        ("Ikea Roissy", "van_elec", 1),
+        ("Ikea Franconville", "truck_small", 1),
         ("Ikea Franconville", "van_diesel", 2),
+        ("Ikea Franconville", "van_elec", 1),
     ]
 
     v_counter = 1
-    for dep, vtype, count in allocations:
+    for dep, vtype, count in fleet_allocation:
         spec = FLEET_SPECS[vtype]
         for _ in range(count):
             vehicles[f"V{v_counter}_{vtype}"] = {
@@ -101,9 +121,9 @@ def load_data(excel_path):
 
 if __name__ == "__main__":
     excel_path = "ACV2A 26-27 - TD Optimisation de transport de fret.xlsx"
-    
+
     clients, depots, vehicles = load_data(excel_path)
-    
+
     res = solve_mdcvrp(
         clients=clients,
         depots=depots,

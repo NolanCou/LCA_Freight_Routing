@@ -11,8 +11,8 @@ def _extract_coords(node_id, clients, depots):
 
 def solve_mdcvrp(clients, depots, vehicles, **kwargs):
     time_limit = kwargs.get("time_limit", 300)
-    mip_gap = kwargs.get("mip_gap", 0.01)
-    output_flag = kwargs.get("output_flag", 0)
+    mip_gap = kwargs.get("mip_gap", 0.05)
+    output_flag = kwargs.get("output_flag", 1)
     threads = kwargs.get("threads", 0)
 
     all_nodes = list(clients.keys()) + list(depots.keys())
@@ -24,32 +24,41 @@ def solve_mdcvrp(clients, depots, vehicles, **kwargs):
             if i != j:
                 dist[i, j] = math.hypot(coords[i][0] - coords[j][0], coords[i][1] - coords[j][1])
 
+    max_capacity = max(v["capacity"] for v in vehicles.values())
+
     m = gp.Model("MDCVRP_Generic")
     m.setParam("OutputFlag", output_flag)
     m.setParam("TimeLimit", time_limit)
     m.setParam("MIPGap", mip_gap)
+    m.setParam("MIPFocus", 1)
     if threads > 0:
         m.setParam("Threads", threads)
 
+    feasible_clients = {}
+    valid_nodes_per_vehicle = {}
     x = {}
+
     for k, v_info in vehicles.items():
         depot_k = v_info["depot"]
-        valid_nodes = list(clients.keys()) + [depot_k]
-        for i in valid_nodes:
-            for j in valid_nodes:
+        cap_k = v_info["capacity"]
+        c_k = [i for i in clients if clients[i]["demand"] <= cap_k]
+        feasible_clients[k] = c_k
+        nodes_k = c_k + [depot_k]
+        valid_nodes_per_vehicle[k] = nodes_k
+
+        for i in nodes_k:
+            for j in nodes_k:
                 if i != j:
                     x[i, j, k] = m.addVar(vtype=GRB.BINARY, name=f"x[{i},{j},{k}]")
 
     u = {}
-    for k, v_info in vehicles.items():
-        cap = v_info["capacity"]
-        for i in clients:
-            u[i, k] = m.addVar(
-                lb=clients[i]["demand"],
-                ub=cap,
-                vtype=GRB.CONTINUOUS,
-                name=f"u[{i},{k}]"
-            )
+    for i in clients:
+        u[i] = m.addVar(
+            lb=clients[i]["demand"],
+            ub=max_capacity,
+            vtype=GRB.CONTINUOUS,
+            name=f"u[{i}]"
+        )
 
     obj_expr = gp.quicksum(
         vehicles[k]["cost_per_km"] * dist[i, j] * x[i, j, k]
@@ -58,40 +67,54 @@ def solve_mdcvrp(clients, depots, vehicles, **kwargs):
     m.setObjective(obj_expr, GRB.MINIMIZE)
 
     for i in clients:
-        m.addConstr(
-            gp.quicksum(x[j, i, k] for (j, target, k) in x if target == i) == 1,
-            name=f"visit_{i}"
-        )
+        eligible_incoming = [
+            x[j, i, k]
+            for k in vehicles
+            if i in feasible_clients[k]
+            for j in valid_nodes_per_vehicle[k]
+            if (j, i, k) in x
+        ]
+        m.addConstr(gp.quicksum(eligible_incoming) == 1, name=f"visit_{i}")
 
     for k, v_info in vehicles.items():
         depot_k = v_info["depot"]
-        valid_nodes = list(clients.keys()) + [depot_k]
-        for i in clients:
-            in_f = gp.quicksum(x[j, i, k] for j in valid_nodes if (j, i, k) in x)
-            out_f = gp.quicksum(x[i, j, k] for j in valid_nodes if (i, j, k) in x)
+        nodes_k = valid_nodes_per_vehicle[k]
+        c_k = feasible_clients[k]
+
+        for i in c_k:
+            in_f = gp.quicksum(x[j, i, k] for j in nodes_k if (j, i, k) in x)
+            out_f = gp.quicksum(x[i, j, k] for j in nodes_k if (i, j, k) in x)
             m.addConstr(in_f == out_f, name=f"flow_{i}_{k}")
 
-    for k, v_info in vehicles.items():
-        depot_k = v_info["depot"]
-        out_depot = gp.quicksum(x[depot_k, j, k] for j in clients if (depot_k, j, k) in x)
-        in_depot = gp.quicksum(x[i, depot_k, k] for i in clients if (i, depot_k, k) in x)
-
+        out_depot = gp.quicksum(x[depot_k, j, k] for j in c_k if (depot_k, j, k) in x)
+        in_depot = gp.quicksum(x[i, depot_k, k] for i in c_k if (i, depot_k, k) in x)
         m.addConstr(out_depot <= 1, name=f"depot_out_{k}")
         m.addConstr(out_depot == in_depot, name=f"depot_in_{k}")
 
         m.addConstr(
-            gp.quicksum(clients[i]["demand"] * gp.quicksum(x[i, j, k] for j in list(clients.keys()) + [depot_k] if (i, j, k) in x) for i in clients)
-            <= v_info["capacity"] * out_depot,
+            gp.quicksum(
+                clients[i]["demand"] * gp.quicksum(x[i, j, k] for j in nodes_k if (i, j, k) in x)
+                for i in c_k
+            ) <= v_info["capacity"] * out_depot,
             name=f"agg_cap_{k}"
         )
 
-        cap = v_info["capacity"]
-        for i in clients:
-            for j in clients:
-                if i != j and (i, j, k) in x:
+    for i in clients:
+        active_veh_expr = gp.quicksum(
+            vehicles[k]["capacity"] * gp.quicksum(x[j, i, k] for j in valid_nodes_per_vehicle[k] if (j, i, k) in x)
+            for k in vehicles
+            if i in feasible_clients[k]
+        )
+        m.addConstr(u[i] <= active_veh_expr, name=f"cap_bound_{i}")
+
+    for i in clients:
+        for j in clients:
+            if i != j:
+                common_arcs = [x[i, j, k] for k in vehicles if (i, j, k) in x]
+                if common_arcs:
                     m.addConstr(
-                        u[i, k] - u[j, k] + cap * x[i, j, k] <= cap - clients[j]["demand"],
-                        name=f"mtz_{i}_{j}_{k}"
+                        u[i] - u[j] + clients[j]["demand"] <= max_capacity * (1 - gp.quicksum(common_arcs)),
+                        name=f"mtz_{i}_{j}"
                     )
 
     m.optimize()
