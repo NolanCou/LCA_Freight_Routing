@@ -9,6 +9,8 @@ sys.path.append(str(Path(__file__).resolve().parent))
 from Model_opti import solve_mdcvrp
 from Visualize import visualize_mdcvrp
 
+CATEGORY = "Changement climatique"
+
 DEPOTS_DATA = {
     "Châtres": {"lat": 48.7115, "lon": 2.8125},
     "Ikea Évry": {"lat": 48.6250, "lon": 2.4345},
@@ -17,12 +19,12 @@ DEPOTS_DATA = {
     "Ikea Franconville": {"lat": 48.9886, "lon": 2.2210}
 }
 
-FLEET_SPECS = {
-    "van_elec": {"capacity": 6.0, "cost_per_km": 0.08},
-    "van_diesel": {"capacity": 6.0, "cost_per_km": 0.28},
-    "truck_small": {"capacity": 25.0, "cost_per_km": 0.528},
-    "truck_medium": {"capacity": 40.0, "cost_per_km": 0.751},
-    "truck_large": {"capacity": 70.0, "cost_per_km": 1.042}
+CAPACITIES = {
+    "van_elec": 6.0,
+    "van_diesel": 6.0,
+    "truck_small": 25.0,
+    "truck_medium": 40.0,
+    "truck_large": 70.0
 }
 
 POSTAL_COORDS = {
@@ -36,6 +38,55 @@ POSTAL_COORDS = {
     "95": (49.0500, 2.1000)
 }
 
+def extract_emission_factors(excel_path, category="Changement climatique", van_loads=None):
+    if van_loads is None:
+        van_loads = {"van_diesel": 0.15, "van_elec": 0.40}
+
+    df_em = pd.read_excel(excel_path, sheet_name="Facteurs d'émission extractions", skiprows=1).iloc[:, 2:].dropna(how="all")
+    df_car = pd.read_excel(excel_path, sheet_name="Facteurs de caractérisation", skiprows=1).iloc[:, 2:].dropna(how="all")
+
+    em_data = df_em.iloc[1:].copy()
+    em_data.columns = df_em.iloc[0].values
+
+    car_data = df_car.iloc[1:].copy()
+    car_data.columns = df_car.iloc[0].values
+
+    em_num = em_data.iloc[:, 1:].astype(float)
+    car_num = car_data.iloc[:, 1:].astype(float)
+
+    impacts = car_num.T @ em_num
+
+    veh_col_map = {
+        "van_diesel": em_num.columns[0],
+        "truck_large": em_num.columns[1],
+        "truck_small": em_num.columns[2],
+        "truck_medium": em_num.columns[3],
+        "van_elec": em_num.columns[4],
+    }
+
+    avg_loads = {
+        "truck_small": 0.98,
+        "truck_medium": 3.29,
+        "truck_large": 5.79,
+        "van_diesel": van_loads.get("van_diesel", 0.15),
+        "van_elec": van_loads.get("van_elec", 0.40)
+    }
+
+    units_map = {
+        "Changement climatique": "kg CO2-eq",
+        "Acidification": "mol H+-eq",
+        "Formation de particules fines": "incid. maladie",
+        "Formation d'ozone photochimique : santé humaine": "kg NMVOC-eq"
+    }
+    unit = units_map.get(category, "impact-eq")
+
+    cost_per_km = {}
+    for vtype, col in veh_col_map.items():
+        val_tkm = impacts.loc[category, col]
+        cost_per_km[vtype] = val_tkm * avg_loads[vtype]
+
+    return cost_per_km, unit
+
 def geocode_address(address_str):
     url = "https://api-adresse.data.gouv.fr/search/"
     params = {"q": address_str, "limit": 1}
@@ -48,7 +99,7 @@ def geocode_address(address_str):
                 return coords[1], coords[0]
     except Exception:
         pass
-    
+
     for d, c in POSTAL_COORDS.items():
         if d in address_str:
             return c
@@ -61,7 +112,9 @@ def project_coords(lat, lon):
     y = (lat - lat_ref) * 111.0
     return x, y
 
-def load_data(excel_path):
+def load_data(excel_path, category=CATEGORY):
+    costs_per_km, unit = extract_emission_factors(excel_path, category=category)
+
     df_raw = pd.read_excel(excel_path, sheet_name="Livraisons clients", skiprows=1)
     df = df_raw.iloc[1:, 2:5].copy()
     df.columns = ["id", "volume", "adresse"]
@@ -108,21 +161,22 @@ def load_data(excel_path):
 
     v_counter = 1
     for dep, vtype, count in fleet_allocation:
-        spec = FLEET_SPECS[vtype]
         for _ in range(count):
             vehicles[f"V{v_counter}_{vtype}"] = {
                 "depot": dep,
-                "capacity": spec["capacity"],
-                "cost_per_km": spec["cost_per_km"]
+                "capacity": CAPACITIES[vtype],
+                "cost_per_km": costs_per_km[vtype]
             }
             v_counter += 1
 
-    return clients, depots, vehicles
+    return clients, depots, vehicles, unit
 
 if __name__ == "__main__":
     excel_path = "ACV2A 26-27 - TD Optimisation de transport de fret.xlsx"
+    if not Path(excel_path).exists():
+        excel_path = "ACV2A 26-27 - TD Optimisation de transport de fret (1).xlsx"
 
-    clients, depots, vehicles = load_data(excel_path)
+    clients, depots, vehicles, unit = load_data(excel_path, category=CATEGORY)
 
     res = solve_mdcvrp(
         clients=clients,
@@ -133,4 +187,7 @@ if __name__ == "__main__":
         output_flag=1
     )
 
-    visualize_mdcvrp(res, title="Optimisation Logistique IKEA - Impact Carbone")
+    res["emission_category"] = CATEGORY
+    res["emission_unit"] = unit
+
+    visualize_mdcvrp(res, title=f"Optimisation MDCVRP - {CATEGORY}")
