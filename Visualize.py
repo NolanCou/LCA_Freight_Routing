@@ -22,17 +22,16 @@ def _format_vehicle_label(k, r_info, vehicles):
         v_type = k.split("_", 1)[1]
 
     type_labels = {
-        "van_elec": "Camionnette élec.",
-        "van_diesel": "Camionnette diesel",
-        "truck_small": "Camion 3.5-7.5 t",
-        "truck_medium": "Camion 7.5-16 t",
-        "truck_large": "Camion 16-32 t",
+        "van_elec": "VUL élec.",
+        "van_diesel": "VUL diesel",
+        "truck_small": "Camion 3.5-7.5t",
+        "truck_medium": "Camion 7.5-16t",
+        "truck_large": "Camion 16-32t",
     }
     label = type_labels.get(v_type, v_type if v_type else k)
     v_id = k.split("_")[0] if "_" in k else k
-    if label != v_id:
-        return f"{label} ({v_id})"
-    return label
+    depot_short = r_info.get("depot", "").replace("Ikea ", "")
+    return f"{label} ({v_id} - {depot_short})"
 
 def visualize_mdcvrp(res, title="Optimisation Logistique MDCVRP"):
     m = res.get("model")
@@ -145,7 +144,7 @@ def visualize_mdcvrp(res, title="Optimisation Logistique MDCVRP"):
     for k, r_info in routes.items():
         col = route_colors.get(k, "#333333")
         v_name = _format_vehicle_label(k, r_info, vehicles)
-        load_text = f"{r_info['load']:.1f} / {r_info['capacity']:.0f} m³"
+        load_text = f"{r_info['load']:.1f}/{r_info['capacity']:.0f} m³ ({r_info['distance']:.0f} km)"
 
         ax_p.scatter(0.06, y - (lh_veh * 0.35), color=col, s=32, transform=ax_p.transAxes, zorder=5)
         ax_p.text(0.09, y, v_name, transform=ax_p.transAxes, ha="left", va="top", fontsize=font_veh, color="#222222")

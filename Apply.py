@@ -171,6 +171,42 @@ def load_data(excel_path, category=CATEGORY):
 
     return clients, depots, vehicles, unit
 
+def evaluate_full_lca(res, excel_path, van_loads=None):
+    if van_loads is None:
+        van_loads = {"van_diesel": 0.15, "van_elec": 0.40}
+    avg_loads = {
+        "truck_small": 0.98,
+        "truck_medium": 3.29,
+        "truck_large": 5.79,
+        "van_diesel": van_loads.get("van_diesel", 0.15),
+        "van_elec": van_loads.get("van_elec", 0.40)
+    }
+
+    dist_by_type = {vt: 0.0 for vt in avg_loads}
+    for k, r_info in res["routes"].items():
+        vtype = k.split("_", 1)[1]
+        dist_by_type[vtype] += r_info["distance"]
+
+    tkm_by_type = {vt: dist_by_type[vt] * avg_loads[vt] for vt in avg_loads}
+
+    print("\n=== BILAN DES FLUX DE RÉFÉRENCE (SCÉNARIO OPTIMISÉ) ===")
+    for vt in avg_loads:
+        if dist_by_type[vt] > 0:
+            print(f"  - {vt:14s} : {dist_by_type[vt]:6.1f} km  |  {tkm_by_type[vt]:6.1f} t.km")
+    print(f"  TOTAL            : {sum(dist_by_type.values()):6.1f} km  |  {sum(tkm_by_type.values()):6.1f} t.km")
+
+    categories = [
+        "Changement climatique",
+        "Acidification",
+        "Formation de particules fines",
+        "Formation d'ozone photochimique : santé humaine"
+    ]
+    print("\n=== BILAN MULTICRITÈRE ACV (4 CATÉGORIES D'IMPACT) ===")
+    for cat in categories:
+        costs_km, unit = extract_emission_factors(excel_path, category=cat, van_loads=van_loads)
+        score = sum(dist_by_type[vt] * costs_km[vt] for vt in avg_loads)
+        print(f"  - {cat:48s} : {score:.4e} {unit}")
+
 if __name__ == "__main__":
     excel_path = "ACV2A 26-27 - TD Optimisation de transport de fret.xlsx"
     if not Path(excel_path).exists():
@@ -190,4 +226,5 @@ if __name__ == "__main__":
     res["emission_category"] = CATEGORY
     res["emission_unit"] = unit
 
+    evaluate_full_lca(res, excel_path)
     visualize_mdcvrp(res, title=f"Optimisation MDCVRP - {CATEGORY}")
