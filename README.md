@@ -1,4 +1,4 @@
-# LCA-MDCVRP — Environmental Freight Routing Optimizer
+# LCA-Freight-Routing — Environmental MDCVRP Optimizer
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Gurobi](https://img.shields.io/badge/Solver-Gurobi%20MILP-EE3524)
@@ -81,7 +81,7 @@ subject to:
 ## Repository Structure
 
 ```text
-Projet_ACV/
+LCA-Freight-Routing/
 ├── assets/
 │   └── optimized_routes.png       # Sample output map & KPI dashboard
 ├── data/
@@ -119,8 +119,8 @@ Projet_ACV/
 ### Installation
 
 ```bash
-git clone https://github.com/NolanCou/Projet_ACV.git
-cd Projet_ACV
+git clone https://github.com/NolanCou/LCA-Freight-Routing.git
+cd LCA-Freight-Routing
 
 # Create and activate a virtual environment (recommended)
 python -m venv .venv
@@ -144,7 +144,7 @@ pip install -e .
 python scripts/run_case_study.py
 
 # Or via the installed console script:
-lca-mdcvrp-case-study --time-limit 600 --mip-gap 0.05 --save-fig assets/result.png
+lca-freight-routing --time-limit 600 --mip-gap 0.05 --save-fig assets/result.png
 ```
 
 Optimize a different environmental indicator or run a **sensitivity analysis** on average van payload assumptions:

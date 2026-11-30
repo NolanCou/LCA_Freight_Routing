@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "lca-mdcvrp"
+name = "lca-freight-routing"
 version = "1.0.0"
 description = "Multi-Depot Capacitated Vehicle Routing Problem (MDCVRP) optimizer coupled with Life Cycle Assessment (LCA) using Gurobi and Ecoinvent data."
 readme = "README.md"
@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.scripts]
-lca-mdcvrp-case-study = "lca_mdcvrp.cli:main"
+lca-freight-routing = "lca_mdcvrp.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
