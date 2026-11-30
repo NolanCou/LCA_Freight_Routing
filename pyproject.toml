@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lca-mdcvrp"
+version = "1.0.0"
+description = "Multi-Depot Capacitated Vehicle Routing Problem (MDCVRP) optimizer coupled with Life Cycle Assessment (LCA) using Gurobi and Ecoinvent data."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "gurobipy>=11.0.0",
+    "matplotlib>=3.8.0",
+    "openpyxl>=3.1.0",
+    "pandas>=2.1.0",
+    "requests>=2.31.0",
+]
+
+[project.scripts]
+lca-mdcvrp-case-study = "lca_mdcvrp.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
